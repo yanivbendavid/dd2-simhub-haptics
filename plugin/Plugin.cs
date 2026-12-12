@@ -56,6 +56,7 @@ namespace DD2Haptics
         public Settings Settings { get; private set; } = new Settings();
         public string Status { get; private set; } = "Starting";
         public int HitCountForUi => _hitCount;
+        public string LastHitForUi => _lastHitUtc == DateTime.MinValue ? "none" : $"{_lastKind} at {_lastHitUtc.ToLocalTime():HH:mm:ss}";
 
         static string SimHubDir => AppDomain.CurrentDomain.BaseDirectory;
         static string SettingsPath => Path.Combine(SimHubDir, "PluginsData", "DD2Haptics.json");
@@ -83,9 +84,14 @@ namespace DD2Haptics
         public void Init(PluginManager pluginManager)
         {
             LoadSettings();
-            if (!Settings.ImportedFromShakeIt && Settings.Devices.Count == 0)
+            bool noRouting = !Settings.Devices.Any(d => d.Channels.Any(c => c.Dealt || c.Taken));
+            if ((!Settings.ImportedFromShakeIt && Settings.Devices.Count == 0) || noRouting)
             {
-                ImportFromShakeIt(out _);
+                // first run, or every channel is switched off (nothing could ever play): take ShakeIt's setup
+                bool ok = ImportFromShakeIt(out var msg);
+                Log(msg);
+                if (!ok && noRouting)
+                    foreach (var ch in Settings.Devices.SelectMany(d => d.Channels)) { ch.Dealt = true; ch.Taken = true; }
                 Settings.ImportedFromShakeIt = true;
                 SaveSettings();
             }
@@ -147,13 +153,17 @@ namespace DD2Haptics
                 var outputs = (profile?["OutputManager"]?["ChannelsSettingsV3"] ?? root["OutputManager"]?["ChannelsSettingsV3"]) as JArray;
                 if (outputs == null) { message = "No ShakeIt outputs found"; return false; }
 
-                var live = ListDevices().ToDictionary(d => d.ID, d => d, StringComparer.OrdinalIgnoreCase);
+                var live = new Dictionary<string, MMDevice>(StringComparer.OrdinalIgnoreCase);
+                try { foreach (var d in ListDevices()) live[d.ID] = d; }
+                catch (Exception ex) { Log("Listing audio devices failed: " + ex.Message); }
                 var result = new List<DeviceSettings>();
                 foreach (var o in outputs.Where(o => (bool?)o["IsEnabled"] == true))
                 {
                     var id = (string)o["OutputId"];
                     var ds = new DeviceSettings { DeviceId = id, Name = (string)o["Name"], Enabled = true };
-                    int channels = live.TryGetValue(id, out var dev) ? dev.AudioClient.MixFormat.Channels : 8;
+                    int channels = 8;
+                    try { if (live.TryGetValue(id, out var dev)) channels = dev.AudioClient.MixFormat.Channels; }
+                    catch (Exception ex) { Log($"Reading channel count of {ds.Name} failed: {ex.Message}"); }
 
                     int mode = (int?)o["AudioMode"] ?? 3;
                     string[] modeKeys = mode == 3 ? new[] { "Custom" } : mode == 2 ? new[] { "Quad" } : mode == 1 ? new[] { "Stereo" } : new[] { "Mono", "Stereo" };
@@ -178,8 +188,17 @@ namespace DD2Haptics
                 message = $"Imported {result.Count} output(s) from ShakeIt profile '{(string)profile?["Name"]}'";
                 return true;
             }
-            catch (Exception ex) { message = "Import failed: " + ex.Message; return false; }
+            catch (Exception ex) { message = "Import failed: " + ex; return false; }
         }
+
+        public static void Log(string msg)
+        {
+            try { SimHub.Logging.Current.Info("[DD2Haptics] " + msg); } catch { }
+        }
+
+        /// <summary>True if at least one channel of an enabled output plays this kind of hit.</summary>
+        public bool HasRouting(bool taken) =>
+            Settings.Devices.Any(d => d.Enabled && d.Channels.Any(c => taken ? c.Taken : c.Dealt));
 
         public static string DefaultChannelName(int c)
         {
@@ -190,7 +209,7 @@ namespace DD2Haptics
         /// <summary>Make sure a DeviceSettings has one ChannelSettings per hardware channel.</summary>
         public static void EnsureChannels(DeviceSettings ds, int channels)
         {
-            while (ds.Channels.Count < channels) ds.Channels.Add(new ChannelSettings { Name = DefaultChannelName(ds.Channels.Count), Dealt = false, Taken = false });
+            while (ds.Channels.Count < channels) ds.Channels.Add(new ChannelSettings { Name = DefaultChannelName(ds.Channels.Count), Dealt = true, Taken = true });
         }
 
         // ---------- audio ----------

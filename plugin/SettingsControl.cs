@@ -74,7 +74,13 @@ namespace DD2Haptics
             Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-            timer.Tick += (o, e) => _status.Text = _p.Status + "\nHits received: " + _p.HitCountForUi;
+            timer.Tick += (o, e) =>
+            {
+                var txt = _p.Status + "\nHits received from game: " + _p.HitCountForUi + "   (last: " + _p.LastHitForUi + ")";
+                if (!_p.HasRouting(false)) txt += "\n⚠ No channel has 'Your hits' ticked – your hits will be silent.";
+                if (!_p.HasRouting(true)) txt += "\n⚠ No channel has 'Hits on you' ticked – hits on you will be silent.";
+                _status.Text = txt;
+            };
             Loaded += (o, e) => timer.Start();
             Unloaded += (o, e) => { timer.Stop(); _p.SaveSettings(); };
         }

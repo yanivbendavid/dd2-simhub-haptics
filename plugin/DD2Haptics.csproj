@@ -15,6 +15,8 @@
     <Reference Include="NAudio"><HintPath>$(SimHubDir)\NAudio.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NAudio.Core"><HintPath>$(SimHubDir)\NAudio.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NAudio.Wasapi"><HintPath>$(SimHubDir)\NAudio.Wasapi.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SimHub.Logging"><HintPath>$(SimHubDir)\SimHub.Logging.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="log4net"><HintPath>$(SimHubDir)\log4net.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Newtonsoft.Json"><HintPath>$(SimHubDir)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>
